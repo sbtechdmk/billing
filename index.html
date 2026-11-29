@@ -31,6 +31,11 @@
         ::-webkit-scrollbar { width: 8px; height: 8px; }
         ::-webkit-scrollbar-track { background: #cbd5e1; }
         ::-webkit-scrollbar-thumb { background: #4f46e5; border-radius: 4px; }
+        .z-45 { z-index: 45; }
+        .text-\[10px\] { font-size: 10px; line-height: 14px; }
+        .text-\[11px\] { font-size: 11px; line-height: 15px; }
+        .max-h-\[160px\] { max-height: 160px; }
+        .py-0\.2 { padding-top: 2px; padding-bottom: 2px; }
     </style>
 </head>
 <body class="flex flex-col">
@@ -402,21 +407,23 @@
             const container = document.getElementById('tab-content');
             let itemsHTML = products.map(p => {
                 const uniqueKey = p.firebaseId || p.id;
+                const isOutOfStock = (parseInt(p.stock) || 0) <= 0;
                 return `
-                <div class="bg-white hover:shadow-xl p-4 rounded-2xl border ${p.stock <= 3 ? 'border-rose-400 shadow-rose-100' : 'border-slate-200'} transition flex flex-col justify-between shadow-sm group">
+                <div class="bg-white hover:shadow-xl p-4 rounded-2xl border ${isOutOfStock ? 'border-slate-300 opacity-75' : (p.stock <= 3 ? 'border-rose-400 shadow-rose-100' : 'border-slate-200')} transition flex flex-col justify-between shadow-sm group">
                     <div>
                         <div class="flex justify-between items-start gap-2 mb-2">
                             <h3 class="font-bold text-sm text-slate-900 group-hover:text-purple-700 transition">${p.name}</h3>
-                            <span class="text-xs font-extrabold ${p.stock > 3 ? 'bg-slate-100 text-slate-800 border border-slate-300' : 'bg-rose-100 text-rose-700 border border-rose-300'} px-2.5 py-0.5 rounded-full whitespace-nowrap">Stock: ${p.stock}</span>
+                            <span class="text-xs font-extrabold ${isOutOfStock ? 'bg-slate-200 text-slate-600 border border-slate-300' : (p.stock > 3 ? 'bg-slate-100 text-slate-800 border border-slate-300' : 'bg-rose-100 text-rose-700 border border-rose-300')} px-2.5 py-0.5 rounded-full whitespace-nowrap">${isOutOfStock ? 'Out of Stock' : 'Stock: ' + p.stock}</span>
                         </div>
                         <p class="text-xs text-purple-700 font-bold mb-1">${p.category || 'General'}</p>
                         ${p.serialNo ? `<p class="text-[11px] font-mono text-indigo-700 font-semibold mb-2">S/N: ${p.serialNo}</p>` : '<div class="mb-2"></div>'}
                     </div>
                     <div class="flex justify-between items-center pt-3 border-t border-slate-100">
-                        <span class="text-base font-extrabold text-emerald-600">Rs. ${p.price.toLocaleString()}</span>
-                        <button onclick="addToCart('${uniqueKey}')" class="bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white px-3.5 py-1.5 rounded-xl text-xs font-bold transition shadow-md shadow-purple-600/30 flex items-center gap-1.5 active:scale-95 cursor-pointer">
-                            <i class="fa-solid fa-plus text-[10px]"></i> Add
-                        </button>
+                        <span class="text-base font-extrabold text-emerald-600">Rs. ${(parseFloat(p.price) || 0).toLocaleString()}</span>
+                        ${isOutOfStock 
+                            ? `<button disabled class="bg-slate-200 text-slate-500 px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-not-allowed">Sold Out</button>`
+                            : `<button onclick="addToCart('${uniqueKey}')" class="bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white px-3.5 py-1.5 rounded-xl text-xs font-bold transition shadow-md shadow-purple-600/30 flex items-center gap-1.5 active:scale-95 cursor-pointer"><i class="fa-solid fa-plus text-[10px]"></i> Add</button>`
+                        }
                     </div>
                 </div>
             `;}).join('');
@@ -426,7 +433,11 @@
                     <div class="flex items-center justify-between">
                         <div class="flex-1 pr-2">
                             <div class="font-bold text-slate-900">${item.name} ${item.isCustom ? '<span class="text-[10px] text-amber-600 font-extrabold">(Custom)</span>' : ''}</div>
-                            <div class="text-slate-700 mt-0.5 font-semibold">Rs. ${item.price} x ${item.qty} = <strong class="text-purple-700 font-extrabold">Rs. ${item.price * item.qty}</strong></div>
+                            <div class="text-slate-700 mt-0.5 font-semibold flex items-center gap-1 flex-wrap">
+                                <span>Rs.</span>
+                                <input type="number" value="${item.price}" min="0" step="any" onchange="updateCartMeta(${idx}, 'price', this.value)" title="Edit selling rate for this bill" class="w-20 bg-white text-slate-900 border border-slate-300 rounded px-1.5 py-0.5 text-xs font-extrabold focus:outline-none focus:border-purple-500">
+                                <span>x ${item.qty} = <strong class="text-purple-700 font-extrabold">Rs. ${(item.price * item.qty).toLocaleString()}</strong></span>
+                            </div>
                         </div>
                         <div class="flex items-center gap-1.5">
                             <div class="flex items-center bg-white rounded-lg border border-slate-300 overflow-hidden shadow-sm">
@@ -645,9 +656,16 @@
         }
 
         function updateCartMeta(idx, field, val) {
-            if (currentCart[idx]) {
-                currentCart[idx][field] = val;
+            if (!currentCart[idx]) return;
+            if (field === 'price') {
+                const parsed = parseFloat(val);
+                if (!isNaN(parsed) && parsed >= 0) {
+                    currentCart[idx].price = parsed;
+                }
+                renderPOS();
+                return;
             }
+            currentCart[idx][field] = val;
         }
 
         function addToCart(prodKey) {
@@ -734,21 +752,30 @@
 
         function filterPOSProducts(query) {
             const q = query.toLowerCase();
-            const filtered = products.filter(p => p.name.toLowerCase().includes(q) || String(p.serialNo || '').toLowerCase().includes(q));
+            const filtered = products.filter(p => 
+                (p.name || '').toLowerCase().includes(q) || 
+                String(p.serialNo || '').toLowerCase().includes(q) ||
+                (p.category || '').toLowerCase().includes(q)
+            );
             document.getElementById('pos-product-grid').innerHTML = filtered.map(p => {
                 const uniqueKey = p.firebaseId || p.id;
+                const isOutOfStock = (parseInt(p.stock) || 0) <= 0;
                 return `
-                <div class="bg-white hover:shadow-xl p-4 rounded-2xl border ${p.stock <= 3 ? 'border-rose-400' : 'border-slate-200'} transition flex flex-col justify-between shadow-sm group">
+                <div class="bg-white hover:shadow-xl p-4 rounded-2xl border ${isOutOfStock ? 'border-slate-300 opacity-75' : (p.stock <= 3 ? 'border-rose-400 shadow-rose-100' : 'border-slate-200')} transition flex flex-col justify-between shadow-sm group">
                     <div>
                         <div class="flex justify-between items-start gap-2 mb-2">
                             <h3 class="font-bold text-sm text-slate-900 group-hover:text-purple-700 transition">${p.name}</h3>
-                            <span class="text-xs font-extrabold ${p.stock > 3 ? 'bg-slate-100 text-slate-800 border border-slate-300' : 'bg-rose-100 text-rose-700 border border-rose-300'} px-2.5 py-0.5 rounded-full whitespace-nowrap">Stock: ${p.stock}</span>
+                            <span class="text-xs font-extrabold ${isOutOfStock ? 'bg-slate-200 text-slate-600 border border-slate-300' : (p.stock > 3 ? 'bg-slate-100 text-slate-800 border border-slate-300' : 'bg-rose-100 text-rose-700 border border-rose-300')} px-2.5 py-0.5 rounded-full whitespace-nowrap">${isOutOfStock ? 'Out of Stock' : 'Stock: ' + p.stock}</span>
                         </div>
-                        ${p.serialNo ? `<p class="text-[11px] font-mono text-indigo-700 font-semibold mb-2">S/N: ${p.serialNo}</p>` : ''}
+                        <p class="text-xs text-purple-700 font-bold mb-1">${p.category || 'General'}</p>
+                        ${p.serialNo ? `<p class="text-[11px] font-mono text-indigo-700 font-semibold mb-2">S/N: ${p.serialNo}</p>` : '<div class="mb-2"></div>'}
                     </div>
                     <div class="flex justify-between items-center pt-3 border-t border-slate-100">
-                        <span class="text-base font-extrabold text-emerald-600">Rs. ${p.price}</span>
-                        <button onclick="addToCart('${uniqueKey}')" class="bg-gradient-to-r from-blue-600 to-purple-600 text-white px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer"><i class="fa-solid fa-plus text-[10px]"></i> Add</button>
+                        <span class="text-base font-extrabold text-emerald-600">Rs. ${(parseFloat(p.price) || 0).toLocaleString()}</span>
+                        ${isOutOfStock 
+                            ? `<button disabled class="bg-slate-200 text-slate-500 px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-not-allowed">Sold Out</button>`
+                            : `<button onclick="addToCart('${uniqueKey}')" class="bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white px-3.5 py-1.5 rounded-xl text-xs font-bold transition shadow-md shadow-purple-600/30 flex items-center gap-1.5 active:scale-95 cursor-pointer"><i class="fa-solid fa-plus text-[10px]"></i> Add</button>`
+                        }
                     </div>
                 </div>
             `;}).join('');
@@ -767,6 +794,25 @@
             const finalCustomerName = inputName || (selectedCustObj ? selectedCustObj.name : 'Walk-in Customer');
             const finalAddress = inputAddress || (selectedCustObj ? selectedCustObj.address : '');
             const finalPhone = inputPhone || (selectedCustObj ? selectedCustObj.phone : '');
+
+            let resolvedCustomerId = custSelectId || null;
+            if (!resolvedCustomerId && inputName && inputPhone) {
+                const existingCust = customers.find(c => String(c.phone || '').trim() === inputPhone);
+                if (existingCust) {
+                    resolvedCustomerId = existingCust.firebaseId || existingCust.id;
+                } else {
+                    const newCustObj = {
+                        id: 'C-' + Date.now().toString().slice(-4),
+                        name: inputName,
+                        phone: inputPhone,
+                        address: inputAddress || '',
+                        creditBalance: 0
+                    };
+                    const cRef = await db.collection('customers').add(newCustObj);
+                    customers.push({ firebaseId: cRef.id, ...newCustObj });
+                    resolvedCustomerId = cRef.id;
+                }
+            }
 
             const paymentMethod = document.querySelector('input[name="payment-method"]:checked')?.value || 'Cash';
             
@@ -960,7 +1006,7 @@
                     <td class="py-3 px-4 font-bold ${p.stock <= 3 ? 'text-rose-600' : 'text-purple-700'}">${p.stock} units</td>
                     <td class="py-3 px-4 flex items-center gap-2">
                         <button onclick="openAdjustProductModal('${p.firebaseId}', ${originalIdx})" style="background-color: #fef3c7; color: #92400e; padding: 6px 12px; border-radius: 10px; font-weight: 700; font-size: 11px; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; border: 1px solid #fde68a;">
-                            <i class="fa-solid fa-sliders"></i> Adjust
+                            <i class="fa-solid fa-pen-to-square"></i> Edit / Adjust
                         </button>
                         <button onclick="deleteProduct('${p.firebaseId}', ${originalIdx})" class="text-rose-600 bg-rose-100 hover:bg-rose-600 hover:text-white p-1.5 rounded-xl transition border border-rose-300 cursor-pointer">
                             <i class="fa-solid fa-trash"></i>
@@ -1150,36 +1196,50 @@
             const product = products[idx];
             if (!product) return;
             const supplierOptions = suppliers.map(s => `<option value="${s.name}" ${product.supplier === s.name ? 'selected' : ''}>${s.name}</option>`).join('');
+            const safeName = String(product.name || '').replace(/"/g, '&quot;');
+            const safeCat = String(product.category || 'General').replace(/"/g, '&quot;');
+            const safeSN = String(product.serialNo || '').replace(/"/g, '&quot;');
+
             document.getElementById('modal-container').innerHTML = `
                 <div class="bg-slate-900/50 fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
-                    <div class="bg-white border border-slate-300 rounded-3xl max-w-md w-full p-6 text-slate-900 shadow-2xl">
-                        <h2 class="font-extrabold text-lg mb-1 text-slate-900">Adjust Price, Stock & S/N</h2>
-                        <p class="text-xs text-slate-600 mb-4 font-semibold">Product: <strong class="text-slate-900">${product.name}</strong></p>
-                        <form onsubmit="saveProductAdjustment(event, '${firebaseId}', ${idx})" class="space-y-3.5">
+                    <div class="bg-white border border-slate-300 rounded-3xl max-w-md w-full p-6 text-slate-900 shadow-2xl max-h-screen overflow-y-auto">
+                        <h2 class="font-extrabold text-lg mb-1 text-slate-900">Edit Item Name, Price & Stock</h2>
+                        <p class="text-xs text-slate-600 mb-4 font-semibold">Item ID: <strong class="text-slate-900">${product.id}</strong> (पुरानो Stock सुरक्षित रहन्छ)</p>
+                        <form onsubmit="saveProductAdjustment(event, '${firebaseId}', ${idx})" class="space-y-3">
                             <div>
-                                <label class="block text-xs font-bold text-indigo-800 mb-1">Serial Number / S/N (सिरियल नम्बर)</label>
-                                <input type="text" id="adjust-p-sn" value="${product.serialNo || ''}" placeholder="e.g. SN12345 (धेरै भए कमा ',' दिएर लेख्नुहोस्)" class="w-full bg-indigo-50/60 text-slate-900 border border-indigo-300 rounded-xl px-3.5 py-2 text-xs font-mono font-bold">
+                                <label class="block text-xs font-bold text-slate-700 mb-1">Item Name (सामानको नाम)</label>
+                                <input type="text" id="adjust-p-name" value="${safeName}" required class="w-full bg-slate-50 text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2 text-sm font-bold focus:outline-none focus:border-purple-600">
                             </div>
                             <div class="grid grid-cols-2 gap-3">
                                 <div>
-                                    <label class="block text-xs font-bold text-amber-800 mb-1">Cost Price (Rs.)</label>
-                                    <input type="number" id="adjust-p-cost" value="${product.costPrice || 0}" min="0" class="w-full bg-amber-50 text-slate-900 border border-amber-300 rounded-xl px-3.5 py-2.5 text-sm font-extrabold text-amber-700">
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">Category</label>
+                                    <input type="text" id="adjust-p-cat" value="${safeCat}" class="w-full bg-slate-50 text-slate-900 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:border-purple-600">
                                 </div>
                                 <div>
-                                    <label class="block text-xs font-bold text-slate-700 mb-1">Selling Price (Rs.)</label>
-                                    <input type="number" id="adjust-p-price" value="${product.price}" min="0" required class="w-full bg-slate-50 text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-extrabold text-emerald-600">
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">Supplier</label>
+                                    <select id="adjust-p-supplier" class="w-full bg-slate-50 text-slate-900 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold cursor-pointer">
+                                        <option value="General" ${!product.supplier || product.supplier === 'General' ? 'selected' : ''}>General</option>
+                                        ${supplierOptions}
+                                    </select>
                                 </div>
                             </div>
                             <div>
-                                <label class="block text-xs font-bold text-slate-700 mb-1">Stock Quantity</label>
-                                <input type="number" id="adjust-p-qty" value="${product.stock}" min="0" required class="w-full bg-slate-50 text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-extrabold text-purple-700">
+                                <label class="block text-xs font-bold text-indigo-800 mb-1">Serial Number / S/N (सिरियल नम्बर)</label>
+                                <input type="text" id="adjust-p-sn" value="${safeSN}" placeholder="e.g. SN12345 (धेरै भए कमा ',' दिएर लेख्नुहोस्)" class="w-full bg-indigo-50/60 text-slate-900 border border-indigo-300 rounded-xl px-3.5 py-2 text-xs font-mono font-bold">
                             </div>
-                            <div>
-                                <label class="block text-xs font-bold text-slate-700 mb-1">Supplier (आपूर्ति गर्ने कम्पनी)</label>
-                                <select id="adjust-p-supplier" class="w-full bg-slate-50 text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs font-bold cursor-pointer">
-                                    <option value="General" ${!product.supplier || product.supplier === 'General' ? 'selected' : ''}>General</option>
-                                    ${supplierOptions}
-                                </select>
+                            <div class="grid grid-cols-3 gap-2">
+                                <div>
+                                    <label class="block text-xs font-bold text-amber-800 mb-1">Cost (Rs.)</label>
+                                    <input type="number" id="adjust-p-cost" value="${product.costPrice || 0}" min="0" step="any" class="w-full bg-amber-50 text-slate-900 border border-amber-300 rounded-xl px-3 py-2 text-sm font-extrabold text-amber-700">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-emerald-800 mb-1">Selling (Rs.)</label>
+                                    <input type="number" id="adjust-p-price" value="${product.price}" min="0" step="any" required class="w-full bg-emerald-50 text-slate-900 border border-emerald-300 rounded-xl px-3 py-2 text-sm font-extrabold text-emerald-600">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-purple-800 mb-1">Stock Qty</label>
+                                    <input type="number" id="adjust-p-qty" value="${product.stock}" min="0" required class="w-full bg-slate-50 text-slate-900 border border-slate-300 rounded-xl px-3 py-2 text-sm font-extrabold text-purple-700">
+                                </div>
                             </div>
                             <div class="flex gap-3 pt-2">
                                 <button type="button" onclick="closeModal()" style="background-color: #e2e8f0; color: #1e293b; flex: 1; padding: 12px; border-radius: 12px; font-weight: 700; font-size: 12px; border: 1px solid #cbd5e1; cursor: pointer;">Cancel</button>
@@ -1193,26 +1253,35 @@
 
         async function saveProductAdjustment(e, firebaseId, idx) {
             e.preventDefault();
+            const newName = (document.getElementById('adjust-p-name')?.value || '').trim();
+            const newCat = (document.getElementById('adjust-p-cat')?.value || 'General').trim() || 'General';
             const newSN = (document.getElementById('adjust-p-sn')?.value || '').trim();
             const newCost = parseFloat(document.getElementById('adjust-p-cost')?.value) || 0;
             const newPrice = parseFloat(document.getElementById('adjust-p-price').value);
             const newQty = parseInt(document.getElementById('adjust-p-qty').value);
             const newSupplier = document.getElementById('adjust-p-supplier').value;
 
+            if (!newName) { showToast("Item name cannot be empty!", "error"); return; }
             if (isNaN(newPrice) || newPrice < 0 || isNaN(newQty) || newQty < 0) return;
 
-            if (firebaseId) {
-                await db.collection('products').doc(firebaseId).update({ serialNo: newSN, costPrice: newCost, price: newPrice, stock: newQty, supplier: newSupplier });
+            const updatePayload = {
+                name: newName,
+                category: newCat,
+                serialNo: newSN,
+                costPrice: newCost,
+                price: newPrice,
+                stock: newQty,
+                supplier: newSupplier
+            };
+
+            if (firebaseId && firebaseId !== 'undefined') {
+                await db.collection('products').doc(firebaseId).update(updatePayload);
             }
-            products[idx].serialNo = newSN;
-            products[idx].costPrice = newCost;
-            products[idx].price = newPrice;
-            products[idx].stock = newQty;
-            products[idx].supplier = newSupplier;
+            Object.assign(products[idx], updatePayload);
             closeModal();
             renderProducts();
             updateLowStockNotificationBadge();
-            showToast("Price, Stock, S/N & Supplier updated successfully!");
+            showToast("Item name, price, stock, S/N & supplier updated!");
         }
 
         async function saveNewProduct(e) {
@@ -2422,7 +2491,9 @@
             };
 
             try {
-                await auth.createUserWithEmailAndPassword(email, pass);
+                const secondaryApp = firebase.apps.find(a => a.name === 'SecondaryAuth') || firebase.initializeApp(firebaseConfig, 'SecondaryAuth');
+                await secondaryApp.auth().createUserWithEmailAndPassword(email, pass);
+                await secondaryApp.auth().signOut();
                 
                 const newUserDoc = { email, role: 'teller', permissions, disabled: false };
                 const docRef = await db.collection('users').add(newUserDoc);
