@@ -136,6 +136,161 @@
     <script>
         const LOGO_SRC = "logo.jpeg";
 
+        // =========================================================================
+        // NEPALI DATE (BS <-> AD) CONVERTER & INTERACTIVE BS DATE PICKER (2075-2090 BS)
+        // =========================================================================
+        const BS_MONTHS_EN = ["Baisakh", "Jestha", "Ashadh", "Shrawan", "Bhadra", "Ashwin", "Kartik", "Mangsir", "Poush", "Magh", "Falgun", "Chaitra"];
+        const BS_CALENDAR_DATA = {
+            2075: [31,31,32,31,31,31,30,29,30,29,30,30],
+            2076: [31,32,31,32,31,30,30,30,29,29,30,30],
+            2077: [31,32,31,32,31,30,30,30,29,30,29,31],
+            2078: [31,31,31,32,31,31,30,29,30,29,30,30],
+            2079: [31,31,32,31,31,31,30,29,30,29,30,30],
+            2080: [31,32,31,32,31,30,30,30,29,29,30,30],
+            2081: [31,31,32,32,31,30,30,30,29,30,30,30],
+            2082: [31,31,32,31,31,31,30,29,30,29,30,30],
+            2083: [31,31,32,31,31,31,30,29,30,29,30,30],
+            2084: [31,32,31,32,31,30,30,30,29,29,30,30],
+            2085: [31,32,31,32,31,30,30,30,29,30,29,31],
+            2086: [31,31,31,32,31,31,30,29,30,29,30,30],
+            2087: [31,31,32,31,31,31,30,29,30,29,30,30],
+            2088: [31,32,31,32,31,30,30,30,29,29,30,30],
+            2089: [31,32,31,32,31,30,30,30,29,30,29,31],
+            2090: [31,31,31,32,31,31,30,29,30,29,30,30]
+        };
+        const REF_BS = { year: 2075, month: 1, day: 1 };
+        const REF_AD = new Date(2018, 3, 14);
+        let manualCustomerPan = '';
+
+        function pad2(n) { return String(n).padStart(2, '0'); }
+
+        function adToBs(dateInput) {
+            if (!dateInput) return '';
+            let adDate = (dateInput instanceof Date) ? new Date(dateInput.getFullYear(), dateInput.getMonth(), dateInput.getDate()) : null;
+            if (!adDate) {
+                const clean = String(dateInput).split('T')[0];
+                const parts = clean.split('-');
+                if (parts.length === 3) {
+                    adDate = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]));
+                } else {
+                    const parsed = new Date(dateInput);
+                    if (isNaN(parsed)) return '';
+                    adDate = new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+                }
+            }
+            let diffDays = Math.round((adDate - REF_AD) / (1000 * 60 * 60 * 24));
+            let y = REF_BS.year, m = REF_BS.month, d = REF_BS.day;
+            if (diffDays >= 0) {
+                while (diffDays > 0 && BS_CALENDAR_DATA[y]) {
+                    const daysInMonth = BS_CALENDAR_DATA[y][m - 1];
+                    if (d + diffDays <= daysInMonth) { d += diffDays; diffDays = 0; }
+                    else { diffDays -= (daysInMonth - d + 1); d = 1; m++; if (m > 12) { m = 1; y++; } }
+                }
+            }
+            return `${y}-${pad2(m)}-${pad2(d)}`;
+        }
+
+        function bsToAd(bsStr) {
+            if (!bsStr) return '';
+            const parts = String(bsStr).trim().split('-');
+            if (parts.length !== 3) return '';
+            const ty = parseInt(parts[0]), tm = parseInt(parts[1]), td = parseInt(parts[2]);
+            if (!BS_CALENDAR_DATA[ty] || tm < 1 || tm > 12 || td < 1 || td > 32) return '';
+            let totalDays = 0;
+            for (let y = REF_BS.year; y < ty; y++) {
+                if (!BS_CALENDAR_DATA[y]) return '';
+                totalDays += BS_CALENDAR_DATA[y].reduce((a, b) => a + b, 0);
+            }
+            for (let m = 1; m < tm; m++) {
+                totalDays += BS_CALENDAR_DATA[ty][m - 1];
+            }
+            totalDays += (td - 1);
+            const res = new Date(REF_AD.getTime());
+            res.setDate(res.getDate() + totalDays);
+            return `${res.getFullYear()}-${pad2(res.getMonth() + 1)}-${pad2(res.getDate())}`;
+        }
+
+        function formatDualDate(dateInput, includeTime = false) {
+            if (!dateInput) return '-';
+            const sRaw = String(dateInput).trim();
+            if (/^\d{4}-\d{2}-\d{2}$/.test(sRaw)) {
+                const bs = adToBs(sRaw);
+                return bs ? `${bs} BS / ${sRaw} AD` : sRaw;
+            }
+            const d = (dateInput instanceof Date) ? dateInput : new Date(dateInput);
+            if (isNaN(d)) return sRaw;
+            const adStr = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+            const bsStr = adToBs(d);
+            const timeStr = includeTime ? ` ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '';
+            return `${bsStr} BS / ${adStr} AD${timeStr}`;
+        }
+
+        function openNepaliDatePicker(bsInputId, adHiddenInputId, onSelectCallbackName = '') {
+            const existing = document.getElementById('nepali-datepicker-popup');
+            if (existing) existing.remove();
+            const bsInput = document.getElementById(bsInputId);
+            const curVal = (bsInput && bsInput.value) ? bsInput.value : adToBs(new Date());
+            const [initY, initM, initD] = curVal.split('-').map(Number);
+
+            const popup = document.createElement('div');
+            popup.id = 'nepali-datepicker-popup';
+            popup.className = 'fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4';
+            popup.innerHTML = `
+                <div class="bg-white border border-slate-300 rounded-2xl p-4 w-80 shadow-2xl text-slate-900">
+                    <div class="flex justify-between items-center mb-3 pb-2 border-b border-slate-200">
+                        <span class="font-extrabold text-xs text-purple-700"><i class="fa-solid fa-calendar-days"></i> नेपाली पात्रो (BS Date Picker)</span>
+                        <button type="button" onclick="document.getElementById('nepali-datepicker-popup').remove()" class="text-slate-500 font-bold text-sm cursor-pointer">✕</button>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 mb-3">
+                        <select id="ndp-year" onchange="renderNdpDays('${bsInputId}','${adHiddenInputId}','${onSelectCallbackName}')" class="border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-bold bg-slate-50">
+                            ${Object.keys(BS_CALENDAR_DATA).map(y => `<option value="${y}" ${Number(y) === initY ? 'selected' : ''}>${y} BS</option>`).join('')}
+                        </select>
+                        <select id="ndp-month" onchange="renderNdpDays('${bsInputId}','${adHiddenInputId}','${onSelectCallbackName}')" class="border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-bold bg-slate-50">
+                            ${BS_MONTHS_EN.map((m, idx) => `<option value="${idx + 1}" ${(idx + 1) === initM ? 'selected' : ''}>${idx + 1}. ${m}</option>`).join('')}
+                        </select>
+                    </div>
+                    <div id="ndp-days-grid" class="grid grid-cols-7 gap-1 text-center text-xs"></div>
+                    <div class="mt-3 pt-2 border-t border-slate-200 flex justify-between items-center text-[11px]">
+                        <button type="button" onclick="selectNdpToday('${bsInputId}','${adHiddenInputId}','${onSelectCallbackName}')" class="px-2.5 py-1 bg-emerald-100 text-emerald-800 font-bold rounded-lg cursor-pointer">आज (Today)</button>
+                        <span id="ndp-ad-preview" class="text-slate-600 font-mono font-bold"></span>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(popup);
+            renderNdpDays(bsInputId, adHiddenInputId, onSelectCallbackName, initD);
+        }
+
+        function renderNdpDays(bsInputId, adHiddenInputId, cbName, activeDay = 0) {
+            const y = parseInt(document.getElementById('ndp-year').value);
+            const m = parseInt(document.getElementById('ndp-month').value);
+            const maxDays = (BS_CALENDAR_DATA[y] && BS_CALENDAR_DATA[y][m - 1]) || 30;
+            const grid = document.getElementById('ndp-days-grid');
+            let html = '';
+            for (let d = 1; d <= maxDays; d++) {
+                const bsStr = `${y}-${pad2(m)}-${pad2(d)}`;
+                const isSel = d === activeDay;
+                html += `<button type="button" onclick="pickNdpDate('${bsStr}','${bsInputId}','${adHiddenInputId}','${cbName}')" class="py-1.5 rounded-lg font-bold cursor-pointer ${isSel ? 'bg-purple-600 text-white' : 'bg-slate-100 hover:bg-purple-100 text-slate-800'}">${d}</button>`;
+            }
+            grid.innerHTML = html;
+            const preview = document.getElementById('ndp-ad-preview');
+            if (preview) preview.innerText = `AD: ${bsToAd(`${y}-${pad2(m)}-01`)}`;
+        }
+
+        function pickNdpDate(bsStr, bsInputId, adHiddenInputId, cbName) {
+            const adStr = bsToAd(bsStr);
+            const bsEl = document.getElementById(bsInputId);
+            const adEl = document.getElementById(adHiddenInputId);
+            if (bsEl) bsEl.value = bsStr;
+            if (adEl) adEl.value = adStr;
+            const popup = document.getElementById('nepali-datepicker-popup');
+            if (popup) popup.remove();
+            if (cbName && typeof window[cbName] === 'function') window[cbName]();
+        }
+
+        function selectNdpToday(bsInputId, adHiddenInputId, cbName) {
+            pickNdpDate(adToBs(new Date()), bsInputId, adHiddenInputId, cbName);
+        }
+
         const firebaseConfig = {
             apiKey: "AIzaSyDmvvmLLbDR7RLUDpIz2y3dsu9zXORdlr8",
             authDomain: "sbtech-billing.firebaseapp.com",
@@ -507,9 +662,15 @@
                                     }).join('')}
                                 </select>
                             </div>
-                            <div>
-                                <label class="block text-[11px] font-extrabold text-slate-800 mb-0.5 uppercase tracking-wider">Customer Name (ग्राहकको नाम)</label>
-                                <input type="text" id="pos-customer-name" value="${manualCustomerName}" oninput="manualCustomerName = this.value" placeholder="Type customer name..." class="w-full bg-slate-50 text-slate-900 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:border-purple-600 transition">
+                            <div class="grid grid-cols-2 gap-2">
+                                <div>
+                                    <label class="block text-[11px] font-extrabold text-slate-800 mb-0.5 uppercase tracking-wider">Customer Name (ग्राहकको नाम)</label>
+                                    <input type="text" id="pos-customer-name" value="${manualCustomerName}" oninput="manualCustomerName = this.value" placeholder="Type customer name..." class="w-full bg-slate-50 text-slate-900 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:border-purple-600 transition">
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-extrabold text-indigo-800 mb-0.5 uppercase tracking-wider">Customer PAN (पान नं.)</label>
+                                    <input type="text" id="pos-customer-pan" value="${manualCustomerPan}" oninput="manualCustomerPan = this.value" placeholder="e.g. 600123456" class="w-full bg-indigo-50/40 text-slate-900 border border-indigo-300 rounded-xl px-3 py-2 text-xs font-mono font-bold focus:outline-none focus:border-purple-600 transition">
+                                </div>
                             </div>
                             <div class="grid grid-cols-2 gap-2">
                                 <div>
@@ -572,14 +733,17 @@
             function onSelectCustomerChange(custId) {
             selectedCustomerId = custId;
             const nameField = document.getElementById('pos-customer-name');
+            const panField = document.getElementById('pos-customer-pan');
             const addrField = document.getElementById('pos-customer-address');
             const phoneField = document.getElementById('pos-customer-phone');
 
             if (!custId) {
                 manualCustomerName = '';
+                manualCustomerPan = '';
                 manualCustomerAddress = '';
                 manualCustomerPhone = '';
                 if (nameField) nameField.value = '';
+                if (panField) panField.value = '';
                 if (addrField) addrField.value = '';
                 if (phoneField) phoneField.value = '';
                 return;
@@ -588,9 +752,11 @@
             const c = customers.find(cust => String(cust.firebaseId) === String(custId) || String(cust.id) === String(custId));
             if (c) {
                 manualCustomerName = c.name || '';
+                manualCustomerPan = c.pan || '';
                 manualCustomerAddress = c.address || '';
                 manualCustomerPhone = c.phone || '';
                 if (nameField) nameField.value = manualCustomerName;
+                if (panField) panField.value = manualCustomerPan;
                 if (addrField) addrField.value = manualCustomerAddress;
                 if (phoneField) phoneField.value = manualCustomerPhone;
             }
@@ -745,6 +911,7 @@
             currentDiscount = 0; 
             selectedCustomerId = ''; 
             manualCustomerName = '';
+            manualCustomerPan = '';
             manualCustomerAddress = '';
             manualCustomerPhone = '';
             renderPOS(); 
@@ -786,12 +953,14 @@
             
             const custSelectId = document.getElementById('cart-customer-select')?.value || selectedCustomerId;
             const inputName = document.getElementById('pos-customer-name')?.value.trim();
+            const inputPan = document.getElementById('pos-customer-pan')?.value.trim() || '';
             const inputAddress = document.getElementById('pos-customer-address')?.value.trim();
             const inputPhone = document.getElementById('pos-customer-phone')?.value.trim();
 
             const selectedCustObj = customers.find(c => String(c.firebaseId) === String(custSelectId) || String(c.id) === String(custSelectId));
             
             const finalCustomerName = inputName || (selectedCustObj ? selectedCustObj.name : 'Walk-in Customer');
+            const finalPan = inputPan || (selectedCustObj ? (selectedCustObj.pan || '') : '');
             const finalAddress = inputAddress || (selectedCustObj ? selectedCustObj.address : '');
             const finalPhone = inputPhone || (selectedCustObj ? selectedCustObj.phone : '');
 
@@ -804,6 +973,7 @@
                     const newCustObj = {
                         id: 'C-' + Date.now().toString().slice(-4),
                         name: inputName,
+                        pan: inputPan || '',
                         phone: inputPhone,
                         address: inputAddress || '',
                         creditBalance: 0
@@ -833,8 +1003,10 @@
             const sale = {
                 id: 'INV-' + Date.now().toString().slice(-6),
                 date: new Date().toISOString(),
+                dateBS: adToBs(new Date()),
                 teller: currentUser.email,
                 customerName: finalCustomerName,
+                customerPan: finalPan,
                 customerAddress: finalAddress,
                 customerPhone: finalPhone,
                 customerId: custSelectId || null,
@@ -918,8 +1090,9 @@
                     <div class="line"></div>
                     <div style="font-size: 10px;">
                         <p style="margin: 2px 0;"><strong>Invoice:</strong> ${sale.id}</p>
-                        <p style="margin: 2px 0;"><strong>Date:</strong> ${new Date(sale.date).toLocaleString()}</p>
+                        <p style="margin: 2px 0;"><strong>Date:</strong> ${formatDualDate(sale.date, true)}</p>
                         <p style="margin: 2px 0;"><strong>Customer:</strong> ${sale.customerName || 'Walk-in Customer'}</p>
+                        ${sale.customerPan ? `<p style="margin: 2px 0;"><strong>Customer PAN:</strong> ${sale.customerPan}</p>` : ''}
                         ${sale.customerAddress ? `<p style="margin: 2px 0;"><strong>Address:</strong> ${sale.customerAddress}</p>` : ''}
                         ${sale.customerPhone ? `<p style="margin: 2px 0;"><strong>Phone:</strong> ${sale.customerPhone}</p>` : ''}
                         <p style="margin: 2px 0;"><strong>Biller:</strong> ${sale.teller || 'Admin'}</p>
@@ -958,7 +1131,7 @@
                         <p style="margin:2px;">Thank you for shopping with us!</p>
                         <p style="margin:2px;">SB TECH - Your Trusted IT Partner</p>
                     </div>
-                    \x3cscript>
+                    <script>
                         window.onload = function() {
                             window.print();
                             setTimeout(function() { window.close(); }, 500);
@@ -1318,6 +1491,7 @@
             let customerRows = customers.map((c, idx) => `
                 <tr class="border-b border-slate-200 text-xs">
                     <td class="py-3 px-4 font-bold text-slate-900">${c.name}</td>
+                    <td class="py-3 px-4 font-mono text-indigo-700 font-bold">${c.pan || '-'}</td>
                     <td class="py-3 px-4 text-slate-700 font-mono">${c.phone || 'N/A'}</td>
                     <td class="py-3 px-4 text-slate-700">${c.address || 'N/A'}</td>
                     <td class="py-3 px-4 text-rose-600 font-extrabold">Rs. ${(c.creditBalance || 0).toLocaleString()}</td>
@@ -1351,6 +1525,7 @@
                             <thead>
                                 <tr class="border-b border-slate-200 text-xs text-slate-700 font-extrabold uppercase tracking-wider">
                                     <th class="pb-3 px-4">Customer Name</th>
+                                    <th class="pb-3 px-4">PAN No.</th>
                                     <th class="pb-3 px-4">Phone Number</th>
                                     <th class="pb-3 px-4">Address</th>
                                     <th class="pb-3 px-4">Credit Balance (उधारो)</th>
@@ -1442,6 +1617,7 @@
                         <h2 class="font-extrabold text-lg mb-4 text-slate-900">Add New Customer</h2>
                         <form onsubmit="saveNewCustomer(event)" class="space-y-3.5">
                             <div><label class="block text-xs font-bold text-slate-700 mb-1">Customer Name</label><input type="text" id="add-c-name" required class="w-full bg-slate-50 text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold"></div>
+                            <div><label class="block text-xs font-bold text-indigo-800 mb-1">Customer PAN / VAT Number</label><input type="text" id="add-c-pan" placeholder="e.g. 600123456" class="w-full bg-indigo-50/50 text-slate-900 border border-indigo-300 rounded-xl px-3.5 py-2.5 text-sm font-mono font-bold"></div>
                             <div><label class="block text-xs font-bold text-slate-700 mb-1">Phone Number</label><input type="text" id="add-c-phone" class="w-full bg-slate-50 text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold"></div>
                             <div><label class="block text-xs font-bold text-slate-700 mb-1">Address</label><input type="text" id="add-c-address" class="w-full bg-slate-50 text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold"></div>
                             <div><label class="block text-xs font-bold text-slate-700 mb-1">Opening Credit Balance (Rs.)</label><input type="number" id="add-c-balance" value="0" min="0" class="w-full bg-slate-50 text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-extrabold"></div>
@@ -1459,8 +1635,9 @@
             e.preventDefault();
             const newCust = {
                 id: 'c' + (customers.length + 1),
-                name: document.getElementById('add-c-name').value,
-                phone: document.getElementById('add-c-phone').value || '',
+                name: document.getElementById('add-c-name').value.trim(),
+                pan: (document.getElementById('add-c-pan')?.value || '').trim(),
+                phone: document.getElementById('add-c-phone').value.trim() || '',
                 address: document.getElementById('add-c-address').value || '',
                 creditBalance: parseFloat(document.getElementById('add-c-balance').value) || 0
             };
@@ -1484,6 +1661,10 @@
                                 <input type="text" id="edit-c-name" value="${customer.name}" required class="w-full bg-slate-50 text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold">
                             </div>
                             <div>
+                                <label class="block text-xs font-bold text-indigo-800 mb-1">Customer PAN / VAT Number (पान नम्बर)</label>
+                                <input type="text" id="edit-c-pan" value="${customer.pan || ''}" placeholder="e.g. 600123456" class="w-full bg-indigo-50/50 text-slate-900 border border-indigo-300 rounded-xl px-3.5 py-2.5 text-sm font-mono font-bold">
+                            </div>
+                            <div>
                                 <label class="block text-xs font-bold text-slate-700 mb-1">Phone Number</label>
                                 <input type="text" id="edit-c-phone" value="${customer.phone || ''}" class="w-full bg-slate-50 text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold">
                             </div>
@@ -1504,9 +1685,10 @@
         async function saveUpdatedCustomer(e, firebaseId, idx) {
             e.preventDefault();
             const updatedData = {
-                name: document.getElementById('edit-c-name').value,
-                phone: document.getElementById('edit-c-phone').value || '',
-                address: document.getElementById('edit-c-address').value || ''
+                name: document.getElementById('edit-c-name').value.trim(),
+                pan: (document.getElementById('edit-c-pan')?.value || '').trim(),
+                phone: document.getElementById('edit-c-phone').value.trim() || '',
+                address: document.getElementById('edit-c-address').value.trim() || ''
             };
 
             if (firebaseId) {
@@ -1524,6 +1706,7 @@
             let supplierRows = suppliers.map((s, idx) => `
                 <tr class="border-b border-slate-200 text-xs">
                     <td class="py-3 px-4 font-bold text-slate-900">${s.name}</td>
+                    <td class="py-3 px-4 font-mono text-indigo-700 font-bold">${s.pan || '-'}</td>
                     <td class="py-3 px-4 text-slate-700 font-mono">${s.phone || 'N/A'}</td>
                     <td class="py-3 px-4 text-slate-700">${s.address || 'N/A'}</td>
                     <td class="py-3 px-4 text-rose-600 font-extrabold">Rs. ${(s.dueBalance || 0).toLocaleString()}</td>
@@ -1560,13 +1743,14 @@
                             <thead>
                                 <tr class="border-b border-slate-200 text-xs text-slate-700 font-extrabold uppercase tracking-wider">
                                     <th class="pb-3 px-4">Supplier Name</th>
+                                    <th class="pb-3 px-4">PAN No.</th>
                                     <th class="pb-3 px-4">Phone Number</th>
                                     <th class="pb-3 px-4">Address</th>
                                     <th class="pb-3 px-4">Payable Due (तिर्न बाँकी)</th>
                                     <th class="pb-3 px-4">Actions</th>
                                 </tr>
                             </thead>
-                            <tbody>${supplierRows.length === 0 ? '<tr><td colspan="5" class="text-center py-6 text-slate-400 text-xs font-bold">No suppliers added yet. Click Add Supplier.</td></tr>' : supplierRows}</tbody>
+                            <tbody>${supplierRows.length === 0 ? '<tr><td colspan="6" class="text-center py-6 text-slate-400 text-xs font-bold">No suppliers added yet. Click Add Supplier.</td></tr>' : supplierRows}</tbody>
                         </table>
                     </div>
                 </div>
@@ -1580,6 +1764,7 @@
                         <h2 class="font-extrabold text-lg mb-4 text-slate-900">Add New Supplier</h2>
                         <form onsubmit="saveNewSupplier(event)" class="space-y-3.5">
                             <div><label class="block text-xs font-bold text-slate-700 mb-1">Supplier Name</label><input type="text" id="add-sup-name" required class="w-full bg-slate-50 text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold" placeholder="e.g. Smarten Nepal / TechDistro"></div>
+                            <div><label class="block text-xs font-bold text-indigo-800 mb-1">Supplier PAN / VAT Number (पान नम्बर)</label><input type="text" id="add-sup-pan" placeholder="e.g. 600987654" class="w-full bg-indigo-50/50 text-slate-900 border border-indigo-300 rounded-xl px-3.5 py-2.5 text-sm font-mono font-bold"></div>
                             <div><label class="block text-xs font-bold text-slate-700 mb-1">Phone Number</label><input type="text" id="add-sup-phone" class="w-full bg-slate-50 text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold"></div>
                             <div><label class="block text-xs font-bold text-slate-700 mb-1">Address</label><input type="text" id="add-sup-address" class="w-full bg-slate-50 text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold" placeholder="Kathmandu"></div>
                             <div><label class="block text-xs font-bold text-slate-700 mb-1">Opening Payable Due (Rs.)</label><input type="number" id="add-sup-due" value="0" min="0" class="w-full bg-slate-50 text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-extrabold"></div>
@@ -1597,7 +1782,8 @@
             e.preventDefault();
             const newSup = {
                 name: document.getElementById('add-sup-name').value.trim(),
-                phone: document.getElementById('add-sup-phone').value || '',
+                pan: (document.getElementById('add-sup-pan')?.value || '').trim(),
+                phone: document.getElementById('add-sup-phone').value.trim() || '',
                 address: document.getElementById('add-sup-address').value || '',
                 dueBalance: parseFloat(document.getElementById('add-sup-due').value) || 0
             };
@@ -1700,14 +1886,19 @@
                         </div>
 
                         <form onsubmit="saveSupplierBill(event, '${firebaseId}', ${idx})" class="flex-1 overflow-y-auto space-y-4 pr-1 pt-2">
-                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3 rounded-2xl border border-slate-200">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3 rounded-2xl border border-slate-200">
                                 <div>
                                     <label class="block text-xs font-bold text-slate-700 mb-1">Bill / Invoice No.</label>
                                     <input type="text" id="sup-bill-no" required placeholder="e.g. INV-104" class="w-full bg-white text-slate-900 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold">
                                 </div>
                                 <div>
-                                    <label class="block text-xs font-bold text-slate-700 mb-1">Bill Date</label>
-                                    <input type="date" id="sup-bill-date" value="${new Date().toISOString().split('T')[0]}" required class="w-full bg-white text-slate-900 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold">
+                                    <label class="block text-xs font-bold text-indigo-800 mb-1">Supplier PAN No.</label>
+                                    <input type="text" id="sup-bill-pan" value="${supplier.pan || ''}" placeholder="e.g. 600987654" class="w-full bg-indigo-50/50 text-slate-900 border border-indigo-300 rounded-xl px-3 py-2 text-xs font-mono font-bold">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-purple-800 mb-1">Bill Date (नेपाली मिति BS)</label>
+                                    <input type="text" id="sup-bill-date-bs" value="${adToBs(new Date())}" readonly onclick="openNepaliDatePicker('sup-bill-date-bs','sup-bill-date')" title="नेपाली पात्रोबाट मिति छान्नुहोस्" class="w-full bg-purple-50 text-purple-900 border border-purple-300 rounded-xl px-3 py-2 text-xs font-extrabold cursor-pointer">
+                                    <input type="hidden" id="sup-bill-date" value="${new Date().toISOString().split('T')[0]}">
                                 </div>
                             </div>
 
@@ -1862,6 +2053,12 @@
 
             const billNo = document.getElementById('sup-bill-no').value.trim();
             const billDate = document.getElementById('sup-bill-date').value;
+            const billDateBS = document.getElementById('sup-bill-date-bs')?.value || adToBs(billDate);
+            const billPan = (document.getElementById('sup-bill-pan')?.value || '').trim();
+            if (billPan && billPan !== supplier.pan) {
+                supplier.pan = billPan;
+                if (supplierFirebaseId) await db.collection('suppliers').doc(supplierFirebaseId).update({ pan: billPan });
+            }
 
             const validItems = currentSupBillItems.filter(it => it.name && it.name.trim() !== '');
             if (validItems.length === 0) {
@@ -1889,6 +2086,8 @@
                         supplierName: supplier.name,
                         billNo,
                         billDate,
+                        billDateBS,
+                        supplierPan: billPan,
                         itemName,
                         serialNo: itemSN,
                         qty,
@@ -2006,7 +2205,7 @@
                                 const isPay = r.type === 'payment' || r.billTotal < 0;
                                 return `
                                     <tr class="border-b border-slate-100">
-                                        <td class="py-2 px-2 text-slate-600">${r.billDate || ''}</td>
+                                        <td class="py-2 px-2 text-slate-600 font-semibold">${formatDualDate(r.billDate)}</td>
                                         <td class="py-2 px-2 font-mono font-bold text-purple-700">${r.billNo || '-'}</td>
                                         <td class="py-2 px-2 font-bold text-slate-900">${r.itemName} ${!isPay ? `(Qty: ${r.qty})` : ''} ${r.serialNo ? `<span class="text-[10px] font-mono text-indigo-700 block">S/N: ${r.serialNo}</span>` : ''}</td>
                                         <td class="py-2 px-2 text-slate-600">${!isPay ? `Cost: Rs.${r.costRate} / MRP: Rs.${r.mrpRate}` : '-'}</td>
@@ -2034,6 +2233,7 @@
                         <h2 class="font-extrabold text-lg mb-4 text-slate-900">Edit Supplier Details</h2>
                         <form onsubmit="saveUpdatedSupplier(event, '${firebaseId}', ${idx})" class="space-y-3.5">
                             <div><label class="block text-xs font-bold text-slate-700 mb-1">Supplier Name</label><input type="text" id="edit-sup-name" value="${supplier.name}" required class="w-full bg-slate-50 text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold"></div>
+                            <div><label class="block text-xs font-bold text-indigo-800 mb-1">Supplier PAN / VAT Number (पान नम्बर)</label><input type="text" id="edit-sup-pan" value="${supplier.pan || ''}" placeholder="e.g. 600987654" class="w-full bg-indigo-50/50 text-slate-900 border border-indigo-300 rounded-xl px-3.5 py-2.5 text-sm font-mono font-bold"></div>
                             <div><label class="block text-xs font-bold text-slate-700 mb-1">Phone Number</label><input type="text" id="edit-sup-phone" value="${supplier.phone || ''}" class="w-full bg-slate-50 text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold"></div>
                             <div><label class="block text-xs font-bold text-slate-700 mb-1">Address</label><input type="text" id="edit-sup-address" value="${supplier.address || ''}" class="w-full bg-slate-50 text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold"></div>
                             <div class="flex gap-3 pt-2">
@@ -2050,8 +2250,9 @@
             e.preventDefault();
             const updatedData = {
                 name: document.getElementById('edit-sup-name').value.trim(),
-                phone: document.getElementById('edit-sup-phone').value || '',
-                address: document.getElementById('edit-sup-address').value || ''
+                pan: (document.getElementById('edit-sup-pan')?.value || '').trim(),
+                phone: document.getElementById('edit-sup-phone').value.trim() || '',
+                address: document.getElementById('edit-sup-address').value.trim() || ''
             };
 
             if (firebaseId) {
@@ -2071,7 +2272,7 @@
                 return `
                     <tr class="border-b border-slate-200 text-xs ${isCancelled ? 'opacity-50 bg-rose-50' : ''}">
                         <td class="py-3 px-4 font-mono text-purple-700 font-bold">${s.id} ${isCancelled ? '<span class="text-[10px] text-rose-600 font-bold ml-1">(CANCELLED)</span>' : ''}</td>
-                        <td class="py-3 px-4 text-slate-700">${new Date(s.date).toLocaleString()}</td>
+                        <td class="py-3 px-4 text-slate-700">${formatDualDate(s.date, true)}</td>
                         <td class="py-3 px-4 font-bold text-slate-900">${s.customerName}</td>
                         <td class="py-3 px-4 text-slate-700">${s.teller || 'Admin'}</td>
                         <td class="py-3 px-4"><span class="px-2.5 py-1 bg-slate-100 rounded-lg text-xs font-bold text-slate-800 border border-slate-300">${s.paymentMethod || 'Cash'}</span></td>
@@ -2193,12 +2394,14 @@
 
                     <div class="bg-white border border-slate-300 rounded-3xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 shadow-xl">
                         <div>
-                            <label class="block text-xs font-bold text-slate-700 mb-1">From Date (देखि)</label>
-                            <input type="date" id="rep-from-date" value="${oneYearAgoStr}" class="w-full bg-slate-50 text-slate-900 border border-slate-300 rounded-xl p-2.5 text-xs font-bold">
+                            <label class="block text-xs font-bold text-purple-800 mb-1">From Date (देखि - नेपाली मिति BS)</label>
+                            <input type="text" id="rep-from-date-bs" value="${adToBs(oneYearAgoStr)}" readonly onclick="openNepaliDatePicker('rep-from-date-bs','rep-from-date','applyReportFilters')" title="नेपाली पात्रोबाट मिति छान्नुहोस्" class="w-full bg-purple-50 text-purple-900 border border-purple-300 rounded-xl p-2.5 text-xs font-extrabold cursor-pointer">
+                            <input type="hidden" id="rep-from-date" value="${oneYearAgoStr}">
                         </div>
                         <div>
-                            <label class="block text-xs font-bold text-slate-700 mb-1">To Date (सम्म)</label>
-                            <input type="date" id="rep-to-date" value="${todayStr}" class="w-full bg-slate-50 text-slate-900 border border-slate-300 rounded-xl p-2.5 text-xs font-bold">
+                            <label class="block text-xs font-bold text-purple-800 mb-1">To Date (सम्म - नेपाली मिति BS)</label>
+                            <input type="text" id="rep-to-date-bs" value="${adToBs(todayStr)}" readonly onclick="openNepaliDatePicker('rep-to-date-bs','rep-to-date','applyReportFilters')" title="नेपाली पात्रोबाट मिति छान्नुहोस्" class="w-full bg-purple-50 text-purple-900 border border-purple-300 rounded-xl p-2.5 text-xs font-extrabold cursor-pointer">
+                            <input type="hidden" id="rep-to-date" value="${todayStr}">
                         </div>
                         <div>
                             <label class="block text-xs font-bold text-slate-700 mb-1">Filter by Item (सामान)</label>
@@ -2311,7 +2514,7 @@
                 return `
                     <tr class="border-b border-slate-200 text-xs">
                         <td class="py-3 px-4 font-mono text-purple-700 font-bold">${s.id}</td>
-                        <td class="py-3 px-4 text-slate-700">${new Date(s.date).toLocaleString()}</td>
+                        <td class="py-3 px-4 text-slate-700">${formatDualDate(s.date, true)}</td>
                         <td class="py-3 px-4 font-bold text-slate-900">${s.customerName}</td>
                         <td class="py-3 px-4 text-slate-700 text-xs">${itemsStr}</td>
                         <td class="py-3 px-4"><span class="px-2.5 py-1 bg-slate-100 rounded-lg text-xs font-bold text-slate-800 border border-slate-300">${s.paymentMethod || 'Cash'}</span></td>
@@ -2328,7 +2531,7 @@
         function exportReportExcel() {
             const filteredSales = getFilteredReportSales();
             const data = filteredSales.map(s => ({
-                Invoice: s.id, Date: new Date(s.date).toLocaleString(), ClientName: s.customerName, Phone: s.customerPhone || 'N/A', Address: s.customerAddress || 'N/A', Details: s.items.map(i => i.name).join(', '), PaymentMode: s.paymentMethod || 'Cash', Amount: s.total
+                Invoice: s.id, Date: formatDualDate(s.date, true), ClientName: s.customerName, Phone: s.customerPhone || 'N/A', Address: s.customerAddress || 'N/A', Details: s.items.map(i => i.name).join(', '), PaymentMode: s.paymentMethod || 'Cash', Amount: s.total
             }));
             const worksheet = XLSX.utils.json_to_sheet(data);
             const workbook = XLSX.utils.book_new();
@@ -2344,7 +2547,7 @@
             const rowsHTML = filteredSales.map(s => `
                 <tr>
                     <td style="border: 1px solid #ddd; padding: 6px; font-size: 11px;">${s.id}</td>
-                    <td style="border: 1px solid #ddd; padding: 6px; font-size: 11px;">${new Date(s.date).toLocaleString()}</td>
+                    <td style="border: 1px solid #ddd; padding: 6px; font-size: 11px;">${formatDualDate(s.date, true)}</td>
                     <td style="border: 1px solid #ddd; padding: 6px; font-size: 11px;">${s.customerName}</td>
                     <td style="border: 1px solid #ddd; padding: 6px; font-size: 11px;">${s.items.map(i => i.name).join(', ')}</td>
                     <td style="border: 1px solid #ddd; padding: 6px; font-size: 11px; text-align: right;">Rs. ${s.total.toLocaleString()}</td>
@@ -2367,7 +2570,7 @@
                     <hr style="margin: 10px 0;">
                     <table><thead><tr><th>Invoice</th><th>Date</th><th>Client Name</th><th>Details</th><th style="text-align: right;">Amount</th></tr></thead><tbody>${rowsHTML}</tbody></table>
                     <h3 style="text-align: right; margin-top: 15px; font-size: 14px;">Total Invoice Sales: Rs. ${totalInvoiceSales.toLocaleString()}</h3>
-                    \x3cscript>window.onload = function() { window.print(); setTimeout(() => window.close(), 500); };<\/script>
+                    <script>window.onload = function() { window.print(); setTimeout(() => window.close(), 500); };<\/script>
                 </body>
                 </html>
             `;
@@ -2380,7 +2583,7 @@
             const oneYearAgo = new Date();
             oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
             document.getElementById('rep-from-date').value = oneYearAgo.toISOString().split('T')[0];
-            document.getElementById('rep-to-date').value = todayStr;
+            document.getElementById('rep-to-date').value = todayStr; if(document.getElementById('rep-to-date-bs')) document.getElementById('rep-to-date-bs').value = adToBs(todayStr);
             document.getElementById('rep-item-filter').value = '';
             document.getElementById('rep-client-filter').value = '';
             applyReportFilters();
@@ -2832,7 +3035,7 @@
                     <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 text-xs">
                         <div>
                             <div class="font-extrabold text-slate-900">${m.item.name} <span class="text-purple-700 font-mono">(${m.sale.id})</span></div>
-                            <div class="text-slate-600 font-semibold">Customer: <strong>${m.sale.customerName}</strong> (${m.sale.customerPhone || 'N/A'}) | Sold: ${new Date(m.sale.date).toLocaleDateString()}</div>
+                            <div class="text-slate-600 font-semibold">Customer: <strong>${m.sale.customerName}</strong> (${m.sale.customerPhone || 'N/A'}) | Sold: ${formatDualDate(m.sale.date)}</div>
                             ${m.item.serialNo ? `<div class="mt-0.5 font-mono text-[11px] text-blue-700 font-extrabold">S/N: ${m.item.serialNo}</div>` : ''}
                         </div>
                         <div class="text-right">
@@ -3045,7 +3248,7 @@
                     </div>
                     <div class="ln"></div>
                     <div style="font-size:11px;line-height:1.5">
-                        <div><strong>Date:</strong> ${new Date(job.createdAt).toLocaleString()}</div>
+                        <div><strong>Date:</strong> ${formatDualDate(job.createdAt, true)}</div>
                         <div><strong>Customer:</strong> ${job.customerName}</div>
                         <div><strong>Phone:</strong> ${job.customerPhone}</div>
                         <div><strong>Device:</strong> ${job.deviceModel}</div>
@@ -3057,7 +3260,7 @@
                     </div>
                     <div class="ln"></div>
                     <p class="tc" style="font-size:10px">Please bring this slip when collecting your device.</p>
-                    \x3cscript>window.onload=function(){window.print();setTimeout(()=>window.close(),500);}<\/script>
+                    <script>window.onload=function(){window.print();setTimeout(()=>window.close(),500);}<\/script>
                 </body></html>
             `);
             win.document.close();
@@ -3101,7 +3304,7 @@
             const rowsHTML = quotations.map((q, idx) => `
                 <tr class="border-b border-slate-200 text-xs">
                     <td class="py-3 px-4 font-mono font-extrabold text-indigo-700">${q.quoteId}</td>
-                    <td class="py-3 px-4 text-slate-700">${new Date(q.createdAt).toLocaleDateString()}</td>
+                    <td class="py-3 px-4 text-slate-700">${formatDualDate(q.createdAt)}</td>
                     <td class="py-3 px-4">
                         <div class="font-bold text-slate-900">${q.customerName}</div>
                         <div class="text-[11px] text-slate-500">${q.customerAddress || ''} ${q.customerPhone ? '| ' + q.customerPhone : ''}</div>
@@ -3189,7 +3392,7 @@
                         <div style="text-align:right">
                             <h2 style="margin:0;color:#4f46e5">QUOTATION / ESTIMATE</h2>
                             <p style="margin:3px 0;font-size:12px"><strong>Ref:</strong> ${q.quoteId}</p>
-                            <p style="margin:3px 0;font-size:12px"><strong>Date:</strong> ${new Date(q.createdAt).toLocaleDateString()}</p>
+                            <p style="margin:3px 0;font-size:12px"><strong>Date:</strong> ${formatDualDate(q.createdAt)}</p>
                         </div>
                     </div>
                     <div style="margin-top:15px;font-size:13px">
@@ -3211,7 +3414,7 @@
                         1. This quotation is valid for 7 days from the date of issue.<br>
                         2. Prices are subject to market availability at the time of order confirmation.
                     </div>
-                    \x3cscript>window.onload=function(){window.print();setTimeout(()=>window.close(),500);}<\/script>
+                    <script>window.onload=function(){window.print();setTimeout(()=>window.close(),500);}<\/script>
                 </body></html>
             `);
             win.document.close();
@@ -3237,7 +3440,7 @@
                 return `
                     <tr class="border-b border-slate-100">
                         <td class="py-2.5 px-2 font-mono font-bold text-purple-700">${s.id}</td>
-                        <td class="py-2.5 px-2 text-slate-600">${new Date(s.date).toLocaleDateString()}</td>
+                        <td class="py-2.5 px-2 text-slate-600">${formatDualDate(s.date)}</td>
                         <td class="py-2.5 px-2 font-semibold text-slate-900">${itemsText}</td>
                         <td class="py-2.5 px-2 font-extrabold text-emerald-600">Rs. ${(s.total || 0).toLocaleString()}</td>
                         <td class="py-2.5 px-2 text-right">
