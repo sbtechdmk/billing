@@ -559,6 +559,9 @@
 
         // --- POS SECTION ---
         function renderPOS() {
+            const prevWinScroll = window.scrollY;
+            const prevCartBox = document.getElementById('pos-cart-items-list');
+            const prevCartScroll = prevCartBox ? prevCartBox.scrollTop : 0;
             const container = document.getElementById('tab-content');
             let itemsHTML = products.map(p => {
                 const uniqueKey = p.firebaseId || p.id;
@@ -597,7 +600,7 @@
                         <div class="flex items-center gap-1.5">
                             <div class="flex items-center bg-white rounded-lg border border-slate-300 overflow-hidden shadow-sm">
                                 <button onclick="updateCartQty(${idx}, -1)" class="w-6 h-6 flex items-center justify-center text-slate-800 hover:bg-slate-100 transition font-extrabold cursor-pointer">-</button>
-                                <span class="w-6 text-center text-xs font-bold text-slate-900">${item.qty}</span>
+                                <input type="number" min="1" value="${item.qty}" onchange="setCartQty(${idx}, this.value)" onfocus="this.select()" title="Direct quantity टाइप गर्नुहोस्" class="w-11 text-center text-xs font-extrabold text-slate-900 border-x border-slate-200 py-0.5 focus:outline-none focus:bg-purple-50">
                                 <button onclick="updateCartQty(${idx}, 1)" class="w-6 h-6 flex items-center justify-center text-slate-800 hover:bg-slate-100 transition font-extrabold cursor-pointer">+</button>
                             </div>
                             <button onclick="removeFromCart(${idx})" class="text-rose-600 hover:text-rose-800 hover:bg-rose-50 p-1.5 rounded-lg transition cursor-pointer"><i class="fa-solid fa-trash-can"></i></button>
@@ -685,7 +688,7 @@
                         </div>
 
                         <!-- Cart Items Scrollable List -->
-                        <div class="space-y-1.5 max-h-[160px] overflow-y-auto pr-1 border-t border-slate-100 pt-2">
+                        <div id="pos-cart-items-list" class="space-y-1.5 max-h-[260px] overflow-y-auto pr-1 border-t border-slate-100 pt-2">
                             ${currentCart.length === 0 ? '<div class="text-center py-2 text-slate-400 text-xs font-bold">Cart is empty.</div>' : cartHTML}
                         </div>
 
@@ -729,6 +732,9 @@
                     </div>
                 </div>
             `;
+            const newCartBox = document.getElementById('pos-cart-items-list');
+            if (newCartBox) newCartBox.scrollTop = prevCartScroll;
+            window.scrollTo(0, prevWinScroll);
         }
             function onSelectCustomerChange(custId) {
             selectedCustomerId = custId;
@@ -868,6 +874,37 @@
                     isCustom: false 
                 });
             }
+            renderPOS();
+        }
+
+        function setCartQty(idx, val) {
+            const nameInput = document.getElementById('pos-customer-name');
+            const panInput = document.getElementById('pos-customer-pan');
+            const addrInput = document.getElementById('pos-customer-address');
+            const phoneInput = document.getElementById('pos-customer-phone');
+            if (nameInput) manualCustomerName = nameInput.value;
+            if (panInput) manualCustomerPan = panInput.value;
+            if (addrInput) manualCustomerAddress = addrInput.value;
+            if (phoneInput) manualCustomerPhone = phoneInput.value;
+
+            const item = currentCart[idx];
+            if (!item) return;
+            const parsedQty = parseInt(val);
+            if (isNaN(parsedQty) || parsedQty <= 0) {
+                currentCart.splice(idx, 1);
+                renderPOS();
+                return;
+            }
+            if (!item.isCustom) {
+                const product = products.find(p => String(p.id) === String(item.id) || String(p.firebaseId) === String(item.firebaseId));
+                if (product && parsedQty > product.stock) {
+                    showToast(`Stock limit reached! Available: ${product.stock}`, "error");
+                    item.qty = product.stock;
+                    renderPOS();
+                    return;
+                }
+            }
+            item.qty = parsedQty;
             renderPOS();
         }
 
@@ -1025,8 +1062,35 @@
                     const prod = products.find(p => String(p.id) === String(cartItem.id) || String(p.firebaseId) === String(cartItem.firebaseId));
                     if (prod) {
                         prod.stock = Math.max(0, prod.stock - cartItem.qty);
+                        const updateFields = { stock: prod.stock };
+
+                        // Remove sold serial numbers from remaining stock serialNo list
+                        if (prod.serialNo) {
+                            let stockSNList = String(prod.serialNo).split(',').map(s => s.trim()).filter(Boolean);
+                            const soldSNList = String(cartItem.serialNo || '').split(',').map(s => s.trim()).filter(Boolean);
+
+                            if (soldSNList.length > 0 && soldSNList.length < stockSNList.length) {
+                                const soldSet = new Set(soldSNList.map(s => s.toLowerCase()));
+                                const filteredSN = stockSNList.filter(s => !soldSet.has(s.toLowerCase()));
+                                if (filteredSN.length < stockSNList.length) {
+                                    stockSNList = filteredSN;
+                                } else {
+                                    stockSNList = stockSNList.slice(cartItem.qty);
+                                }
+                            } else if (soldSNList.length >= stockSNList.length && soldSNList.length > 0) {
+                                stockSNList = [];
+                            } else {
+                                // No specific S/N typed, remove qty count from front if stock reduced
+                                stockSNList = stockSNList.slice(cartItem.qty);
+                            }
+
+                            if (prod.stock === 0) stockSNList = [];
+                            prod.serialNo = stockSNList.join(', ');
+                            updateFields.serialNo = prod.serialNo;
+                        }
+
                         if (prod.firebaseId) {
-                            await db.collection('products').doc(prod.firebaseId).update({ stock: prod.stock });
+                            await db.collection('products').doc(prod.firebaseId).update(updateFields);
                         }
                     }
                 }
@@ -1875,9 +1939,9 @@
             }).join('');
 
             document.getElementById('modal-container').innerHTML = `
-                <div class="bg-slate-900/50 fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
-                    <div class="bg-white border border-slate-300 rounded-3xl max-w-4xl w-full p-6 text-slate-900 shadow-2xl max-h-[90vh] flex flex-col">
-                        <div class="flex justify-between items-center mb-1 pb-2 border-b border-slate-200">
+                <div class="bg-slate-900/50 fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 backdrop-blur-sm">
+                    <div style="max-height: 92vh; display: flex; flex-direction: column;" class="bg-white border border-slate-300 rounded-3xl max-w-4xl w-full p-5 sm:p-6 text-slate-900 shadow-2xl overflow-hidden">
+                        <div class="flex justify-between items-center mb-2 pb-2 border-b border-slate-200 flex-shrink-0">
                             <div>
                                 <h2 class="font-extrabold text-lg text-slate-900">Add Supplier Purchase Bill (Multi-Item)</h2>
                                 <p class="text-xs text-slate-600 font-semibold">Supplier: <strong class="text-slate-900">${supplier.name}</strong> | Current Due: <strong class="text-rose-600">Rs. ${(supplier.dueBalance || 0).toLocaleString()}</strong></p>
@@ -1885,7 +1949,7 @@
                             <button onclick="closeModal()" style="font-weight: bold; color: #64748b; background: none; border: none; font-size: 18px; cursor: pointer;">✕</button>
                         </div>
 
-                        <form onsubmit="saveSupplierBill(event, '${firebaseId}', ${idx})" class="flex-1 overflow-y-auto space-y-4 pr-1 pt-2">
+                        <form id="sup-bill-form-scroll" onsubmit="saveSupplierBill(event, '${firebaseId}', ${idx})" style="overflow-y: auto; flex: 1 1 auto; min-height: 0;" class="space-y-4 pr-2 pt-1">
                             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3 rounded-2xl border border-slate-200">
                                 <div>
                                     <label class="block text-xs font-bold text-slate-700 mb-1">Bill / Invoice No.</label>
@@ -1909,7 +1973,7 @@
                                 </button>
                             </div>
 
-                            <div id="sup-bill-items-container" class="space-y-2.5"></div>
+                            <div id="sup-bill-items-container" style="max-height: 44vh; overflow-y: auto;" class="space-y-2.5 pr-1 border border-slate-200 rounded-2xl p-2.5 bg-white"></div>
 
                             <div class="bg-slate-100 rounded-2xl p-3.5 flex justify-between items-center text-xs font-extrabold border border-slate-300">
                                 <div>
@@ -2002,6 +2066,17 @@
         function addSupBillRow() {
             currentSupBillItems.push({ productId: '', name: '', serialNo: '', category: 'General', qty: 1, costRate: '', mrpRate: '' });
             renderSupBillRows();
+            const box = document.getElementById('sup-bill-items-container');
+            if (box) {
+                box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+            }
+            const formBox = document.getElementById('sup-bill-form-scroll');
+            if (formBox) {
+                formBox.scrollTo({ top: formBox.scrollHeight, behavior: 'smooth' });
+            }
+            const newIdx = currentSupBillItems.length - 1;
+            const nameInput = document.getElementById(`sup-row-name-${newIdx}`);
+            if (nameInput) nameInput.focus();
         }
 
         function removeSupBillRow(rIdx) {
